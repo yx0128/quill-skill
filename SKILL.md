@@ -227,7 +227,7 @@ Write the full release doc set (see `references/release-checklist.md`), especial
   **QA.md**, **STATE_FORMAT.md**.
 - **STATE.md** with measured time/tokens/cost/model and the SQL to reproduce.
 
-Metrics (OpenCode 2.4.x):
+Metrics (OpenCode 2.4+):
 
 ```bash
 sqlite3 -readonly ~/.local/share/opencode/opencode.db "
@@ -243,11 +243,11 @@ Publish without Keychain storms:
 ```bash
 umask 077; gh auth token > "$TMPDIR/gh_token_project"   # once
 export GH_TOKEN="$(cat "$TMPDIR/gh_token_project")"
-gh repo create <user>/<app> --public --source=. --remote=origin --push
-# later pushes:
+gh repo create <user>/<app> --public --source=. --remote=origin
+# Push using the one in-memory token, bypassing the Keychain credential helper:
 git -c credential.helper= \
   -c credential.helper='!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f' \
-  push origin main
+  push -u origin main
 ```
 
 Confirm CI green and the skill backup repo is public.

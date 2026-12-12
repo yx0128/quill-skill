@@ -47,7 +47,7 @@
 
 ## State
 
-- [ ] Query `session_v2` (OpenCode 2.4.x) or `session` (older).
+- [ ] Query `session_v2` (OpenCode 2.4+) or `session` (older).
 - [ ] Record start/end UTC + local, wall clock.
 - [ ] Record input/output/reasoning/cache read/write, raw total, cost.
 - [ ] Record model, provider, OpenCode version, session ID.
@@ -60,10 +60,10 @@
 ```bash
 umask 077; gh auth token > "$TMPDIR/gh_token_project"
 export GH_TOKEN="$(cat "$TMPDIR/gh_token_project")"
-gh repo create <user>/<app> --public --source=. --remote=origin --push
+gh repo create <user>/<app> --public --source=. --remote=origin
 git -c credential.helper= \
   -c credential.helper='!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f' \
-  push origin main
+  push -u origin main
 ```
 
 Verify:
