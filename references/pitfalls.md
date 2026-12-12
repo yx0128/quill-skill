@@ -60,6 +60,8 @@
   proxy.
 - **Chrome headless** may touch the keychain unless you pass
   `--password-store=basic --use-mock-keychain` and a throwaway `--user-data-dir`.
+- **Chrome CDP collisions:** allocate an ephemeral DevTools port for each smoke run.
+  A fixed port may connect automation to an already-running browser.
 - **Screenshot timing:** `--virtual-time-budget=5000` (or CDP wait) before capture.
 - **CI Node version** should be 22; native-free dependencies keep it simple.
 - **GitHub repo creation** may set the wrong default branch; rename to `main`.

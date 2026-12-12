@@ -9,6 +9,11 @@
  * Then:
  *   npm run smoke
  *
+ * Against the static GitHub Pages demo (after `npm run build:pages` and
+ * `npm run preview:pages`):
+ *
+ *   QUILL_URL=http://localhost:4173/quill-research-manager/ npm run smoke
+ *
  * Launches Google Chrome, drives the real UI over the DevTools protocol,
  * creates a paper, adds a quote, searches, switches views, and deletes the
  * paper again. No extra npm dependencies. Uses a throwaway Chrome profile and
@@ -16,11 +21,26 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const BASE = process.env.QUILL_URL ?? 'http://127.0.0.1:4318';
-const PORT = 9333;
+const PORT = Number(
+  process.env.QUILL_CDP_PORT ??
+    (await new Promise((resolve, reject) => {
+      const server = createServer();
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        if (!address || typeof address === 'string') {
+          reject(new Error('Could not allocate a Chrome DevTools port.'));
+          return;
+        }
+        server.close((error) => (error ? reject(error) : resolve(address.port)));
+      });
+    })),
+);
 const CHROME =
   process.env.CHROME_BIN ??
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -55,14 +75,22 @@ async function deleteSmokePapers() {
   }
 }
 
-const health = await fetch(`${BASE}/api/health`).catch(() => null);
-if (!health?.ok) {
-  console.error(`Quill is not running at ${BASE}. Start it with: NODE_ENV=production npm start`);
+const healthResponse = await fetch(`${BASE}/api/health`).catch(() => null);
+const health = healthResponse?.ok
+  ? await healthResponse.json().catch(() => null)
+  : null;
+const staticDemo = health?.name !== 'quill';
+
+if (!healthResponse?.ok && !staticDemo) {
+  console.error(`Quill is not reachable at ${BASE}.`);
   process.exit(1);
 }
+if (staticDemo) {
+  console.log('No Fastify API detected — running the static GitHub Pages demo flow.\n');
+}
 
-await deleteSmokePapers();
-const baseline = (await apiPapers()).length;
+if (!staticDemo) await deleteSmokePapers();
+const baseline = staticDemo ? 3 : (await apiPapers()).length;
 
 const chrome = spawn(
   CHROME,
@@ -86,7 +114,7 @@ async function targetSocket() {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try {
       const response = await fetch(
-        `http://127.0.0.1:${PORT}/json/new?${encodeURIComponent(`${BASE}/`)}`,
+        `http://127.0.0.1:${PORT}/json/new?${encodeURIComponent('about:blank')}`,
         { method: 'PUT' },
       );
       if (response.ok) {
@@ -113,6 +141,7 @@ try {
 
   let messageId = 0;
   const pending = new Map();
+  const eventWaiters = new Map();
   ws.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
     if (message.id && pending.has(message.id)) {
@@ -121,7 +150,22 @@ try {
       if (message.error) reject(new Error(message.error.message));
       else resolve(message.result);
     }
+    if (message.method && eventWaiters.has(message.method)) {
+      for (const resolve of eventWaiters.get(message.method)) resolve(message.params);
+      eventWaiters.delete(message.method);
+    }
   });
+
+  const waitForEvent = (method, timeout = 20_000) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${method}`)), timeout);
+      const list = eventWaiters.get(method) ?? [];
+      list.push((params) => {
+        clearTimeout(timer);
+        resolve(params);
+      });
+      eventWaiters.set(method, list);
+    });
 
   const send = (method, params = {}) =>
     new Promise((resolve, reject) => {
@@ -148,6 +192,11 @@ try {
 
   await send('Runtime.enable');
   await send('Page.enable');
+  const loaded = waitForEvent('Page.loadEventFired');
+  const targetUrl = new URL(BASE);
+  targetUrl.searchParams.set('smoke', String(Date.now()));
+  await send('Page.navigate', { url: targetUrl.toString() });
+  await loaded;
   await evaluate(`
     window.__q = {
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -188,7 +237,7 @@ try {
   `);
 
   await evaluate(
-    `window.__q.wait(() => document.querySelectorAll('article').length === ${baseline}, 'papers')`,
+    `window.__q.wait(() => document.querySelectorAll('article').length === ${baseline}, 'papers', 20000)`,
   );
   check(
     'papers view renders the seeded library',
@@ -326,8 +375,19 @@ try {
     (await evaluate(`document.querySelectorAll('article').length`)) === baseline,
   );
 
-  const remaining = await apiPapers();
-  check('cleanup leaves the library at its baseline size', remaining.length === baseline);
+  if (staticDemo) {
+    const persisted = await evaluate(
+      `Boolean(localStorage.getItem('quill-static-demo-v1'))`,
+    );
+    check('static demo persists library state in the browser', persisted);
+    check(
+      'cleanup leaves the demo library at its baseline size',
+      (await evaluate(`document.querySelectorAll('article').length`)) === baseline,
+    );
+  } else {
+    const remaining = await apiPapers();
+    check('cleanup leaves the library at its baseline size', remaining.length === baseline);
+  }
 } finally {
   await deleteSmokePapers();
   ws?.close();

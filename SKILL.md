@@ -203,7 +203,9 @@ npm run smoke               # 9/9
 
 The smoke test must use a throwaway Chrome profile + `--password-store=basic
 --use-mock-keychain`, drive the real UI over CDP, and delete its smoke paper by DOI
-in `finally`. Useful CDP helpers:
+in `finally`. Allocate an ephemeral DevTools port rather than assuming a common
+port such as 9333 is unused; never attach automation to an existing browser.
+Useful CDP helpers:
 
 - set controlled inputs via the native prototype setter + `input`/`change` events;
 - yield ~200 ms before clicking submit;

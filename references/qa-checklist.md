@@ -35,8 +35,10 @@ Test isolation: `mkdtemp` per test + `rm`; no writes to `data/`.
 8. delete removes paper;
 9. cleanup restores baseline.
 
-Launch Chrome with a temp profile and `--password-store=basic --use-mock-keychain`.
-Delete any smoke paper by DOI in `finally`, even on failure. Use CDP setter helpers
+Launch Chrome with a temp profile, an ephemeral DevTools port, and
+`--password-store=basic --use-mock-keychain`. Never connect to a pre-existing
+browser debug port. Delete any smoke paper by DOI in `finally`, even on failure.
+Use CDP setter helpers
 and yield before submit.
 
 ## Manual
